@@ -4,6 +4,7 @@ namespace ktsu.NoSleep.Platforms;
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.Versioning;
 using System.Threading;
 using ktsu.NoSleep.Contracts;
@@ -28,6 +29,11 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 	private const string SystemdInhibit = "systemd-inhibit";
 	private const string GnomeSessionInhibit = "gnome-session-inhibit";
 
+	/// <summary>
+	/// The directory systemd creates when it booted the machine, which is what <c>sd_booted()</c> checks.
+	/// </summary>
+	private const string SystemdRunDirectory = "/run/systemd/system";
+
 	/// <summary>The name reported to <c>systemd-inhibit --list</c>.</summary>
 	private const string InhibitorIdentity = "NoSleep";
 
@@ -42,7 +48,7 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 	/// helpers available on this machine.
 	/// </summary>
 	public LinuxSleepBlocker()
-		: this(ExecutableLocator.Find(SystemdInhibit), ExecutableLocator.Find(GnomeSessionInhibit))
+		: this(RequireLogind(ExecutableLocator.Find(SystemdInhibit), SystemdRunDirectory), ExecutableLocator.Find(GnomeSessionInhibit))
 	{
 	}
 
@@ -56,6 +62,22 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 		this.systemdInhibitPath = systemdInhibitPath;
 		this.gnomeSessionInhibitPath = gnomeSessionInhibitPath;
 	}
+
+	/// <summary>
+	/// Keeps a <c>systemd-inhibit</c> path only when systemd is running the machine.
+	/// </summary>
+	/// <remarks>
+	/// <c>systemd-inhibit</c> is often installed where logind is not running - WSL without systemd, containers,
+	/// distros booted without it - and there every call fails at once with "Failed to connect to bus"
+	/// (ktsu-dev/NoSleep#52). Checking for <paramref name="systemdRunDirectory"/>, as <c>sd_booted()</c> does,
+	/// tells the two apart without launching a process, which keeps support reporting as cheap as the
+	/// <see cref="ExecutableLocator"/> lookup it follows.
+	/// </remarks>
+	/// <param name="systemdInhibitPath">The <c>systemd-inhibit</c> found on <c>PATH</c>, or <see langword="null"/>.</param>
+	/// <param name="systemdRunDirectory">The directory that exists only when systemd booted the machine.</param>
+	/// <returns><paramref name="systemdInhibitPath"/> when systemd is running, otherwise <see langword="null"/>.</returns>
+	internal static string? RequireLogind(string? systemdInhibitPath, string systemdRunDirectory) =>
+		systemdInhibitPath is not null && Directory.Exists(systemdRunDirectory) ? systemdInhibitPath : null;
 
 	/// <inheritdoc/>
 	public string Mechanism
@@ -128,22 +150,7 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 				// it is carrying system sleep too there is nothing extra to start for the display.
 				List<string> sessionInhibits = [];
 
-				if (systemdInhibitPath is not null)
-				{
-					holds.Add(ChildProcessHold.Start(systemdInhibitPath,
-					[
-						"--what=idle:sleep",
-						$"--who={InhibitorIdentity}",
-						$"--why={request.Reason}",
-						"--mode=block",
-
-						// A logind lock lives for as long as the process holding it, so the helper needs a
-						// command that never returns on its own. cat blocks on the standard input pipe that
-						// ChildProcessHold keeps open, which also makes the lock die with NoSleep.
-						"cat",
-					]));
-				}
-				else
+				if (systemdInhibitPath is null || !TryAddSystemdHold(systemdInhibitPath, request))
 				{
 					sessionInhibits.Add("suspend");
 					sessionInhibits.Add("idle");
@@ -206,6 +213,39 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 		}
 
 		GC.SuppressFinalize(this);
+	}
+
+	/// <summary>
+	/// Takes the logind lock, or returns <see langword="false"/> when it fails and the session inhibitor can carry
+	/// the request instead.
+	/// </summary>
+	/// <remarks>
+	/// The logind check in <see cref="RequireLogind"/> cannot catch every machine where logind refuses the lock, so a
+	/// failure here falls back to <c>gnome-session-inhibit</c> when there is one rather than failing a request
+	/// that this machine can still honour (ktsu-dev/NoSleep#52).
+	/// </remarks>
+	private bool TryAddSystemdHold(string path, SleepBlockRequest request)
+	{
+		try
+		{
+			holds.Add(ChildProcessHold.Start(path,
+			[
+				"--what=idle:sleep",
+				$"--who={InhibitorIdentity}",
+				$"--why={request.Reason}",
+				"--mode=block",
+
+				// A logind lock lives for as long as the process holding it, so the helper needs a
+				// command that never returns on its own. cat blocks on the standard input pipe that
+				// ChildProcessHold keeps open, which also makes the lock die with NoSleep.
+				"cat",
+			]));
+			return true;
+		}
+		catch (SleepBlockException) when (gnomeSessionInhibitPath is not null)
+		{
+			return false;
+		}
 	}
 
 	private void ReleaseCore()
