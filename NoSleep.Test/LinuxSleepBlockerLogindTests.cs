@@ -119,4 +119,42 @@ public class LinuxSleepBlockerLogindTests
 			Directory.Delete(root, recursive: true);
 		}
 	}
+
+	[TestMethod]
+	public void Acquire_WhenSystemdInhibitAndTheGnomeFallbackBothFail_ReportsBothFailures()
+	{
+		if (!OperatingSystem.IsLinux())
+		{
+			Assert.Inconclusive("LinuxSleepBlocker only runs on Linux.");
+			return;
+		}
+
+		string root = Directory.CreateTempSubdirectory("nosleep-linux-").FullName;
+
+		try
+		{
+			// logind refuses the lock (ktsu-dev/NoSleep#60).
+			string systemd = Path.Join(root, "systemd-inhibit");
+			File.WriteAllText(systemd, "#!/bin/sh\necho 'Failed to inhibit: Access denied' >&2\nexit 1\n");
+			File.SetUnixFileMode(systemd, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+			// No GNOME session is running.
+			string gnome = Path.Join(root, "gnome-session-inhibit");
+			File.WriteAllText(gnome, "#!/bin/sh\necho 'Failed to inhibit: no session manager' >&2\nexit 1\n");
+			File.SetUnixFileMode(gnome, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+			using LinuxSleepBlocker blocker = new(systemd, gnome);
+			SleepBlockException failure = Assert.ThrowsExactly<SleepBlockException>(() => blocker.Acquire(SleepBlockRequest.SystemOnly));
+
+			Assert.IsFalse(blocker.IsBlocking);
+			Assert.Contains("Access denied", failure.Message, "The systemd-inhibit refusal should be in the message");
+			Assert.Contains("no session manager", failure.Message, "The gnome-session-inhibit failure should be in the message");
+			Assert.IsInstanceOfType<SleepBlockException>(failure.InnerException);
+			Assert.Contains("Access denied", failure.InnerException!.Message, "The systemd-inhibit failure should be the inner exception");
+		}
+		finally
+		{
+			Directory.Delete(root, recursive: true);
+		}
+	}
 }
