@@ -238,7 +238,9 @@ public class PlatformIntegrationTests
 
 		using LinuxSleepBlocker blocker = new();
 
-		bool hasSystemd = ExecutableLocator.Exists("systemd-inhibit");
+		// systemd-inhibit only counts where logind is running, which sd_booted() reads off this directory
+		// (ktsu-dev/NoSleep#52).
+		bool hasSystemd = ExecutableLocator.Exists("systemd-inhibit") && Directory.Exists("/run/systemd/system");
 		bool hasGnome = ExecutableLocator.Exists("gnome-session-inhibit");
 
 		Assert.AreEqual(hasSystemd || hasGnome, blocker.IsSupported);
