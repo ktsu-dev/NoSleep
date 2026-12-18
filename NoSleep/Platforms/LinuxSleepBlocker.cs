@@ -149,8 +149,9 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 				// gnome-session-inhibit's "idle" covers the screensaver and the session's idle action, so when
 				// it is carrying system sleep too there is nothing extra to start for the display.
 				List<string> sessionInhibits = [];
+				SleepBlockException? systemdFailure = null;
 
-				if (systemdInhibitPath is null || !TryAddSystemdHold(systemdInhibitPath, request))
+				if (systemdInhibitPath is null || !TryAddSystemdHold(systemdInhibitPath, request, out systemdFailure))
 				{
 					sessionInhibits.Add("suspend");
 					sessionInhibits.Add("idle");
@@ -163,7 +164,7 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 
 				if (sessionInhibits.Count > 0 && gnomeSessionInhibitPath is not null)
 				{
-					holds.Add(ChildProcessHold.Start(gnomeSessionInhibitPath,
+					holds.Add(StartGnomeSessionHold(gnomeSessionInhibitPath,
 					[
 						"--inhibit",
 						string.Join(":", sessionInhibits),
@@ -176,7 +177,7 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 						// forks it with standard input inherited, so cat ends the hold on end of input, as for
 						// systemd-inhibit above.
 						"cat",
-					]));
+					], systemdFailure));
 				}
 			}
 			catch (SleepBlockException)
@@ -224,8 +225,10 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 	/// failure here falls back to <c>gnome-session-inhibit</c> when there is one rather than failing a request
 	/// that this machine can still honour (ktsu-dev/NoSleep#52).
 	/// </remarks>
-	private bool TryAddSystemdHold(string path, SleepBlockRequest request)
+	private bool TryAddSystemdHold(string path, SleepBlockRequest request, out SleepBlockException? failure)
 	{
+		failure = null;
+
 		try
 		{
 			holds.Add(ChildProcessHold.Start(path,
@@ -242,9 +245,32 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 			]));
 			return true;
 		}
-		catch (SleepBlockException) when (gnomeSessionInhibitPath is not null)
+		catch (SleepBlockException ex) when (gnomeSessionInhibitPath is not null)
 		{
+			failure = ex;
 			return false;
+		}
+	}
+
+	/// <summary>
+	/// Starts <c>gnome-session-inhibit</c>, naming the earlier <c>systemd-inhibit</c> failure too when this was the
+	/// fallback for it and fails as well.
+	/// </summary>
+	/// <remarks>
+	/// Without this the caller would see only gnome's error and go debugging the GNOME session, when the lock it
+	/// needed, and the reason it was refused, came from logind (ktsu-dev/NoSleep#60).
+	/// </remarks>
+	private static ChildProcessHold StartGnomeSessionHold(string path, IEnumerable<string> arguments, SleepBlockException? systemdFailure)
+	{
+		try
+		{
+			return ChildProcessHold.Start(path, arguments);
+		}
+		catch (SleepBlockException ex) when (systemdFailure is not null)
+		{
+			throw new SleepBlockException(
+				$"{SystemdInhibit} failed, and so did the {GnomeSessionInhibit} fallback. {SystemdInhibit}: {systemdFailure.Message} {GnomeSessionInhibit}: {ex.Message}",
+				systemdFailure);
 		}
 	}
 
