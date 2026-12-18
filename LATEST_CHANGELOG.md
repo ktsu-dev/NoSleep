@@ -1,6 +1,6 @@
-## v1.2.3 (patch)
+## v1.2.4 (patch)
 
-Changes since v1.2.2:
+Changes since v1.2.3:
 
-- ci: call the shared Update SDKs workflow instead of the inline script (#58) (matt-edmondson)
+- [patch] Use systemd-inhibit only where logind runs, and fall back when it fails (Claude)
 
