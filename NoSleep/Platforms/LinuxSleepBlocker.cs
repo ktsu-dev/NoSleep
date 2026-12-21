@@ -146,18 +146,19 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 
 			try
 			{
-				// gnome-session-inhibit's "idle" covers the screensaver and the session's idle action, so when
-				// it is carrying system sleep too there is nothing extra to start for the display.
+				// gnome-session-inhibit's "suspend" alone stops idle suspend: gnome-settings-daemon gates the
+				// suspend action on the SUSPEND flag. Its "idle" clears the dim, blank and lock watches, which is
+				// the display, so it is added only when the request asks for the display. Adding it for system
+				// sleep too kept the screen lit on a system-only request (ktsu-dev/NoSleep#49).
 				List<string> sessionInhibits = [];
 				SleepBlockException? systemdFailure = null;
 
 				if (systemdInhibitPath is null || !TryAddSystemdHold(systemdInhibitPath, request, out systemdFailure))
 				{
 					sessionInhibits.Add("suspend");
-					sessionInhibits.Add("idle");
 				}
 
-				if (request.KeepDisplayAwake && gnomeSessionInhibitPath is not null && !sessionInhibits.Contains("idle"))
+				if (request.KeepDisplayAwake && gnomeSessionInhibitPath is not null)
 				{
 					sessionInhibits.Add("idle");
 				}
