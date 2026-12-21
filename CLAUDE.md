@@ -56,6 +56,8 @@ This is a .NET tool (`ktsu.NoSleep.Tool`, installed as the `nosleep` command) wi
 - `NoSleep/Platforms/ExecutableLocator.cs` - `PATH` lookup, so support can be reported without a process launch
 - `NoSleep.Tool/Program.cs` - The whole tool: the menu, the three flags NoSleep adds, the `--status` rows,
   and the wiring between them and `KeepAwakeController`, described to `ktsu.TrayApp`'s `TrayAppBuilder`
+- `NoSleep.Tool/KeepAwakeSwitch.cs` - The "Keep awake" toggle: the user's intent before the run starts, and
+  the controller's state after
 - `scripts/generate-icons.py` - Draws `NoSleep.Tool/Assets/*.png` and the repository's `icon.png`
 
 ### Dependencies
@@ -95,10 +97,16 @@ Three platform details are load-bearing and easy to undo by accident:
   whose CLAUDE.md lists them under "Load-bearing behaviour" - the tray decision (`--no-tray` wins, then
   `--tray`, then `DesktopSession.IsAvailable`) and the fallback are its rules now, not this repository's.
 
-One thing here is load-bearing and easy to undo by accident. `Program` keeps *whether the user wants to be
-kept awake* in a local `bool` rather than calling `Enable()` from the toggle's setter, because a run applies
+One thing here is load-bearing and easy to undo by accident. `KeepAwakeSwitch` keeps *whether the user
+wants to be kept awake* rather than calling `Enable()` from the toggle's setter, because a run applies
 the remembered preferences first, then the command line, and only then `OnStart`. A setter that enabled
 directly would have `OnStart` override an explicit `--off`, or a remembered "off", a moment later.
+
+Its getter, `IsOn`, has to report that same intent until the run starts, and the controller's state only
+after. `ktsu.TrayApp` restores a remembered toggle only when the getter disagrees with it, and the
+controller is always inactive before the run starts, so a getter reading `controller.IsActive` matched a
+remembered "off", skipped the restore, and the default "on" kept the machine awake on every launch (#47).
+`KeepAwakeSwitchTests` drives restore-then-start under both restore styles.
 
 ## Testing
 
