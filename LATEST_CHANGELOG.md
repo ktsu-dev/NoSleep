@@ -1,6 +1,6 @@
-## v1.2.5 (patch)
+## v1.2.6-pre.1 (prerelease)
 
-Changes since v1.2.4:
+Changes since v1.2.5:
 
-- Report the systemd-inhibit failure when the gnome-session-inhibit fallback fails too [patch] (Claude)
+- Bump Polyfill from 12.0.0 to 12.1.0 (dependabot[bot])
 
