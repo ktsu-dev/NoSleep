@@ -9,6 +9,7 @@ using ktsu.Essentials;
 using ktsu.Essentials.FileSystemProviders.Native;
 using ktsu.Essentials.PersistenceProviders.ConfigHome;
 using ktsu.Essentials.SerializationProviders.Json;
+using ktsu.NoSleep.Contracts;
 using ktsu.TrayApp;
 
 /// <summary>
@@ -39,7 +40,10 @@ internal static class Program
 			"nosleep",
 			string.Empty);
 
-		using KeepAwakeController controller = new();
+		// The blocker is created here rather than left to the controller so that its lifetime is this
+		// method's. Declared first, so the controller is disposed before it.
+		using ISleepBlocker blocker = SleepBlockerFactory.Create();
+		using KeepAwakeController controller = new(blocker);
 
 		// What the user has asked for, which is not yet what the controller is doing until the run starts.
 		// See KeepAwakeSwitch for why the toggle's getter and setter both go through it.
