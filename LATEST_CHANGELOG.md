@@ -1,6 +1,7 @@
-## v1.2.6-pre.1 (prerelease)
+## v1.2.6 (patch)
 
 Changes since v1.2.5:
 
-- Bump Polyfill from 12.0.0 to 12.1.0 (dependabot[bot])
+- Keep a remembered "Keep awake: off" off at launch [patch] (Claude)
+- Keep the logind lock when only the GNOME display hold fails [patch] (Claude)
 
