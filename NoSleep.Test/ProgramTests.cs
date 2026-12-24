@@ -115,6 +115,17 @@ public class ProgramTests
 	}
 
 	[TestMethod]
+	[DataRow(true, "not supported (needs gnome-session-inhibit)")]
+	[DataRow(false, "not supported on this machine")]
+	public void TheKeepDisplayRowNamesTheLinuxHelperOnlyOnLinux(bool isLinux, string expected)
+	{
+		using FakeSleepBlocker blocker = new() { SupportsDisplay = false };
+		using KeepAwakeController controller = new(blocker);
+
+		Assert.AreEqual(expected, Program.DescribeDisplaySupport(controller, isLinux));
+	}
+
+	[TestMethod]
 	public void TheControllerReportsTheBlockersDisplaySupport()
 	{
 		using FakeSleepBlocker blocker = new() { SupportsDisplay = false };

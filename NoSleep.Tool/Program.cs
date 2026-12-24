@@ -143,7 +143,16 @@ internal static class Program
 	/// </summary>
 	/// <param name="controller">The controller being driven.</param>
 	/// <returns>The value to show.</returns>
-	internal static string DescribeDisplaySupport(KeepAwakeController controller)
+	internal static string DescribeDisplaySupport(KeepAwakeController controller) =>
+		DescribeDisplaySupport(controller, OperatingSystem.IsLinux());
+
+	/// <summary>
+	/// Says whether the display can be kept lit, wording the answer for the platform.
+	/// </summary>
+	/// <param name="controller">The controller being driven.</param>
+	/// <param name="isLinux">Whether to name the Linux helper the display needs.</param>
+	/// <returns>The value to show.</returns>
+	internal static string DescribeDisplaySupport(KeepAwakeController controller, bool isLinux)
 	{
 		if (!controller.IsSupported)
 		{
@@ -157,7 +166,7 @@ internal static class Program
 
 		// Windows and macOS keep the screen lit through the same call that keeps the system awake. Linux
 		// splits the two, and a box with only a logind lock can do one and not the other.
-		return OperatingSystem.IsLinux()
+		return isLinux
 			? "not supported (needs gnome-session-inhibit)"
 			: "not supported on this machine";
 	}
