@@ -79,6 +79,16 @@ public sealed class KeepAwakeController : IDisposable
 	public bool IsSupported => blocker.IsSupported;
 
 	/// <summary>
+	/// Gets a value indicating whether the underlying platform can keep the display lit as well as the system
+	/// awake.
+	/// </summary>
+	/// <remarks>
+	/// When this is <see langword="false"/>, a request with <see cref="SleepBlockRequest.KeepDisplayAwake"/> set
+	/// is still accepted and held, but only for the system: the screen blanks as it normally would.
+	/// </remarks>
+	public bool SupportsDisplay => blocker.SupportsDisplay;
+
+	/// <summary>
 	/// Gets a short description of the mechanism in use, for the status output.
 	/// </summary>
 	public string Mechanism => blocker.Mechanism;
@@ -98,8 +108,12 @@ public sealed class KeepAwakeController : IDisposable
 	}
 
 	/// <summary>
-	/// Gets a value indicating whether the display is being kept awake as well as the system.
+	/// Gets a value indicating whether the request in force asks for the display to be kept awake as well as the system.
 	/// </summary>
+	/// <remarks>
+	/// This is what was asked for. Whether the display is actually being kept lit also depends on
+	/// <see cref="SupportsDisplay"/>.
+	/// </remarks>
 	public bool KeepDisplayAwake => Request.KeepDisplayAwake;
 
 	/// <summary>
