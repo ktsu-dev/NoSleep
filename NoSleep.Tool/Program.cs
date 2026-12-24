@@ -2,13 +2,13 @@
 
 namespace ktsu.NoSleep.Tool;
 
+using System;
+using System.IO;
 using System.Threading.Tasks;
 using ktsu.Essentials;
 using ktsu.Essentials.FileSystemProviders.Native;
 using ktsu.Essentials.PersistenceProviders.ConfigHome;
 using ktsu.Essentials.SerializationProviders.Json;
-using ktsu.NoSleep.Contracts;
-using ktsu.NoSleep.Platforms;
 using ktsu.TrayApp;
 
 /// <summary>
@@ -39,11 +39,7 @@ internal static class Program
 			"nosleep",
 			string.Empty);
 
-		// The blocker is created here rather than left to the controller so that --status can ask it
-		// whether this machine can keep the display lit, which is a Linux-only distinction the controller
-		// has no reason to carry. Declared first, so the controller is disposed before it.
-		using ISleepBlocker blocker = SleepBlockerFactory.Create();
-		using KeepAwakeController controller = new(blocker);
+		using KeepAwakeController controller = new();
 
 		// What the user has asked for, which is not yet what the controller is doing until the run starts.
 		// See KeepAwakeSwitch for why the toggle's getter and setter both go through it.
@@ -56,7 +52,7 @@ internal static class Program
 			.Status(() => Describe(controller))
 			.Status("Mechanism", () => controller.Mechanism)
 			.Status("Keep awake", () => controller.IsSupported ? "supported" : "not supported on this machine")
-			.Status("Keep display", () => DescribeDisplaySupport(blocker))
+			.Status("Keep display", () => DescribeDisplaySupport(controller))
 			.Toggle(
 				"Keep awake",
 				() => keepAwake.IsOn,
@@ -67,9 +63,9 @@ internal static class Program
 				"Keep display awake too",
 				() => controller.KeepDisplayAwake,
 				controller.SetKeepDisplayAwake,
-				() => controller.IsSupported,
+				() => CanToggleDisplay(controller),
 				persistAs: "keep-display-awake")
-			.Flag(["-d", "--display"], "Keep the display lit as well, not just the system awake.", () => controller.SetKeepDisplayAwake(true))
+			.Flag(["-d", "--display"], "Keep the display lit as well, not just the system awake.", () => RequestDisplay(controller, Console.Error))
 			.Flag(["-o", "--off"], "Start with keep-awake switched off.", () => keepAwake.Set(false))
 			.Option(
 				["-r", "--reason"],
@@ -95,7 +91,7 @@ internal static class Program
 	/// the status line itself, because the refresh that runs after every action would overwrite anything
 	/// written straight into the menu.
 	/// </remarks>
-	private static string Describe(KeepAwakeController controller)
+	internal static string Describe(KeepAwakeController controller)
 	{
 		if (!controller.IsSupported)
 		{
@@ -107,22 +103,62 @@ internal static class Program
 			return "NoSleep is off - this machine may sleep";
 		}
 
-		return controller.KeepDisplayAwake
+		if (!controller.KeepDisplayAwake)
+		{
+			return "Keeping system awake";
+		}
+
+		// The display was asked for, but a blocker that cannot keep it lit holds the system alone, so the
+		// screen still blanks. Saying "and display" here would contradict the Keep display row (#13).
+		return controller.SupportsDisplay
 			? "Keeping system and display awake"
-			: "Keeping system awake";
+			: "Keeping system awake (display not supported)";
 	}
 
-	private static string DescribeDisplaySupport(ISleepBlocker blocker)
+	/// <summary>
+	/// Decides whether the "Keep display awake too" toggle can be used.
+	/// </summary>
+	/// <param name="controller">The controller being driven.</param>
+	/// <returns><see langword="true"/> when this machine can keep the display lit.</returns>
+	internal static bool CanToggleDisplay(KeepAwakeController controller) =>
+		controller.IsSupported && controller.SupportsDisplay;
+
+	/// <summary>
+	/// Applies <c>-d</c> / <c>--display</c>, and says so when this machine cannot keep the display lit.
+	/// </summary>
+	/// <param name="controller">The controller being driven.</param>
+	/// <param name="error">Where to write the warning.</param>
+	internal static void RequestDisplay(KeepAwakeController controller, TextWriter error)
 	{
-		if (!blocker.IsSupported)
+		controller.SetKeepDisplayAwake(true);
+
+		if (controller.IsSupported && !controller.SupportsDisplay)
+		{
+			error.WriteLine("nosleep: this machine cannot keep the display lit, so only the system is kept awake.");
+		}
+	}
+
+	/// <summary>
+	/// Says whether the display can be kept lit, for the <c>Keep display</c> row of <c>--status</c>.
+	/// </summary>
+	/// <param name="controller">The controller being driven.</param>
+	/// <returns>The value to show.</returns>
+	internal static string DescribeDisplaySupport(KeepAwakeController controller)
+	{
+		if (!controller.IsSupported)
 		{
 			return "not supported on this machine";
 		}
 
+		if (controller.SupportsDisplay)
+		{
+			return "supported";
+		}
+
 		// Windows and macOS keep the screen lit through the same call that keeps the system awake. Linux
 		// splits the two, and a box with only a logind lock can do one and not the other.
-		return OperatingSystem.IsLinux() && blocker is LinuxSleepBlocker linux && !linux.SupportsDisplay
+		return OperatingSystem.IsLinux()
 			? "not supported (needs gnome-session-inhibit)"
-			: "supported";
+			: "not supported on this machine";
 	}
 }
