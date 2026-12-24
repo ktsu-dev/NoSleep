@@ -42,6 +42,7 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 	private readonly string? systemdInhibitPath;
 	private readonly string? gnomeSessionInhibitPath;
 	private bool disposed;
+	private volatile bool sessionCannotHoldDisplay;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="LinuxSleepBlocker"/> class, resolving the inhibitor
@@ -109,8 +110,12 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 	/// <remarks>
 	/// A logind lock stops the machine suspending but says nothing about the screen, so a box with
 	/// <c>systemd-inhibit</c> and no session inhibitor can honour a system-sleep request and not a display one.
+	/// <c>gnome-session-inhibit</c> being on <c>PATH</c> is not enough either: on KDE, XFCE or a headless box with
+	/// <c>gnome-session-bin</c> installed, nothing owns <c>org.gnome.SessionManager</c> and the helper exits at once.
+	/// Once a display hold has failed that way this turns <see langword="false"/> for the rest of the blocker's life
+	/// (ktsu-dev/NoSleep#63).
 	/// </remarks>
-	public bool SupportsDisplay => gnomeSessionInhibitPath is not null;
+	public bool SupportsDisplay => gnomeSessionInhibitPath is not null && !sessionCannotHoldDisplay;
 
 	/// <inheritdoc/>
 	public bool IsBlocking
@@ -157,14 +162,18 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 					sessionInhibits.Add("idle");
 				}
 
-				if (request.KeepDisplayAwake && gnomeSessionInhibitPath is not null && !sessionInhibits.Contains("idle"))
+				// When the logind lock is carrying system sleep, the session hold is only the display extra.
+				bool displayOnly = sessionInhibits.Count == 0;
+
+				if (request.KeepDisplayAwake && gnomeSessionInhibitPath is not null && !sessionInhibits.Contains("idle")
+					&& !(displayOnly && sessionCannotHoldDisplay))
 				{
 					sessionInhibits.Add("idle");
 				}
 
 				if (sessionInhibits.Count > 0 && gnomeSessionInhibitPath is not null)
 				{
-					holds.Add(StartGnomeSessionHold(gnomeSessionInhibitPath,
+					string[] arguments =
 					[
 						"--inhibit",
 						string.Join(":", sessionInhibits),
@@ -177,13 +186,23 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 						// forks it with standard input inherited, so cat ends the hold on end of input, as for
 						// systemd-inhibit above.
 						"cat",
-					], systemdFailure));
+					];
+
+					if (displayOnly)
+					{
+						TryAddDisplayHold(gnomeSessionInhibitPath, arguments);
+					}
+					else
+					{
+						holds.Add(StartGnomeSessionHold(gnomeSessionInhibitPath, arguments, systemdFailure));
+					}
 				}
 			}
 			catch (SleepBlockException)
 			{
 				// A half-started set of holds would report as blocking while covering only part of what was
-				// asked for, so drop everything and let the caller see the failure.
+				// asked for, so drop everything and let the caller see the failure. A failed display-only hold
+				// never gets here: see TryAddDisplayHold.
 				ReleaseCore();
 				throw;
 			}
@@ -249,6 +268,28 @@ public sealed class LinuxSleepBlocker : ISleepBlocker
 		{
 			failure = ex;
 			return false;
+		}
+	}
+
+	/// <summary>
+	/// Starts the display-only <c>gnome-session-inhibit</c> hold next to a logind lock that is already keeping the
+	/// system awake, keeping that lock when the display hold fails.
+	/// </summary>
+	/// <remarks>
+	/// The helper fails at once where no GNOME session manager is running (KDE, XFCE, headless boxes with
+	/// <c>gnome-session-bin</c> installed). Dropping the working logind lock with it would let the machine suspend
+	/// although keeping it awake had just worked, so the system hold stays, and <see cref="SupportsDisplay"/> stops
+	/// claiming display support (ktsu-dev/NoSleep#63).
+	/// </remarks>
+	private void TryAddDisplayHold(string path, IEnumerable<string> arguments)
+	{
+		try
+		{
+			holds.Add(ChildProcessHold.Start(path, arguments));
+		}
+		catch (SleepBlockException)
+		{
+			sessionCannotHoldDisplay = true;
 		}
 	}
 
