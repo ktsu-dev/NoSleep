@@ -45,32 +45,9 @@ internal static class Program
 		using ISleepBlocker blocker = SleepBlockerFactory.Create();
 		using KeepAwakeController controller = new(blocker);
 
-		// What the user has asked for, which is not yet what the controller is doing: the toggle's setter,
-		// --off, and the remembered tray state all land here before the run starts, and OnStart is what
-		// turns the intent into a held inhibitor. Enabling straight from the setter instead would leave
-		// OnStart to override a remembered "off" - or an explicit --off - a moment later.
-		bool keepAwakeWanted = true;
-		bool started = false;
-
-		void SetKeepAwake(bool value)
-		{
-			keepAwakeWanted = value;
-
-			if (started)
-			{
-				ApplyKeepAwake(controller, value);
-			}
-		}
-
-		void Start()
-		{
-			started = true;
-
-			if (keepAwakeWanted)
-			{
-				controller.Enable();
-			}
-		}
+		// What the user has asked for, which is not yet what the controller is doing until the run starts.
+		// See KeepAwakeSwitch for why the toggle's getter and setter both go through it.
+		KeepAwakeSwitch keepAwake = new(controller);
 
 		return await TrayAppBuilder.Create("nosleep")
 			.DisplayName("NoSleep")
@@ -82,8 +59,8 @@ internal static class Program
 			.Status("Keep display", () => DescribeDisplaySupport(blocker))
 			.Toggle(
 				"Keep awake",
-				() => controller.IsActive,
-				SetKeepAwake,
+				() => keepAwake.IsOn,
+				keepAwake.Set,
 				() => controller.IsSupported,
 				persistAs: "keep-awake")
 			.Toggle(
@@ -93,30 +70,18 @@ internal static class Program
 				() => controller.IsSupported,
 				persistAs: "keep-display-awake")
 			.Flag(["-d", "--display"], "Keep the display lit as well, not just the system awake.", () => controller.SetKeepDisplayAwake(true))
-			.Flag(["-o", "--off"], "Start with keep-awake switched off.", () => keepAwakeWanted = false)
+			.Flag(["-o", "--off"], "Start with keep-awake switched off.", () => keepAwake.Set(false))
 			.Option(
 				["-r", "--reason"],
 				"text",
 				"Reason recorded with the inhibitor, shown by the platform's own\ntooling (pmset -g assertions, systemd-inhibit --list).",
 				reason => controller.SetRequest(current => current with { Reason = reason }))
 			.RefreshOn(refresh => controller.StateChanged += (_, _) => refresh())
-			.OnStart(Start)
+			.OnStart(keepAwake.Start)
 			.OnStop(controller.Disable)
 			.Preferences(preferences)
 			.RunAsync(args)
 			.ConfigureAwait(false);
-	}
-
-	private static void ApplyKeepAwake(KeepAwakeController controller, bool keepAwake)
-	{
-		if (keepAwake)
-		{
-			controller.Enable();
-		}
-		else
-		{
-			controller.Disable();
-		}
 	}
 
 	/// <summary>
