@@ -308,6 +308,10 @@ The platform layer. Implemented by `WindowsSleepBlocker`, `MacOsSleepBlocker`, `
 Keeping the display lit on Linux needs `gnome-session-inhibit`, because screen blanking belongs to the
 desktop session rather than to logind. `nosleep --status` says whether this machine has it.
 
+On a desktop that is not GNOME (KDE, XFCE) or a headless box, `gnome-session-inhibit` may be installed
+with no GNOME session to serve it. A display request there keeps the `systemd-inhibit` lock, so the
+machine still stays awake, and NoSleep stops claiming display support for the rest of that run.
+
 ## Contributing
 
 Contributions are welcome! Feel free to open issues or submit pull requests.
