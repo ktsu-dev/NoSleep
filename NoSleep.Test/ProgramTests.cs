@@ -3,6 +3,7 @@
 namespace ktsu.NoSleep.Test;
 
 using System.IO;
+using ktsu.NoSleep.Contracts;
 using ktsu.NoSleep.Tool;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -120,5 +121,55 @@ public class ProgramTests
 		using KeepAwakeController controller = new(blocker);
 
 		Assert.IsFalse(controller.SupportsDisplay);
+	}
+
+	[TestMethod]
+	public void TheKeepDisplayRowSaysSupportedWhenTheBlockerCanHoldTheDisplay()
+	{
+		using FakeSleepBlocker blocker = new();
+		using KeepAwakeController controller = new(blocker);
+
+		Assert.AreEqual("supported", Program.DescribeDisplaySupport(controller));
+	}
+
+	[TestMethod]
+	public void TheKeepDisplayRowSaysNotSupportedOnThisMachineWhenNothingIsSupported()
+	{
+		using FakeSleepBlocker blocker = new() { IsSupported = false, SupportsDisplay = false };
+		using KeepAwakeController controller = new(blocker);
+
+		Assert.AreEqual("not supported on this machine", Program.DescribeDisplaySupport(controller));
+	}
+
+	[TestMethod]
+	public void ABlockerThatDoesNotSayFollowsIsSupportedForTheDisplay()
+	{
+		using SystemOnlyBlocker supported = new(isSupported: true);
+		using SystemOnlyBlocker unsupported = new(isSupported: false);
+
+		Assert.IsTrue(((ISleepBlocker)supported).SupportsDisplay);
+		Assert.IsFalse(((ISleepBlocker)unsupported).SupportsDisplay);
+	}
+
+	/// <summary>A blocker that leaves <see cref="ISleepBlocker.SupportsDisplay"/> to the interface's default.</summary>
+	private sealed class SystemOnlyBlocker(bool isSupported) : ISleepBlocker
+	{
+		public string Mechanism => "system only";
+
+		public bool IsSupported => isSupported;
+
+		public bool IsBlocking => false;
+
+		public void Acquire(SleepBlockRequest request)
+		{
+		}
+
+		public void Release()
+		{
+		}
+
+		public void Dispose()
+		{
+		}
 	}
 }
