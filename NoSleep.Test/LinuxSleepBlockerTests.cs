@@ -147,6 +147,70 @@ public class LinuxSleepBlockerTests
 		}
 	}
 
+	/// <summary>
+	/// Without <c>systemd-inhibit</c>, <c>gnome-session-inhibit</c> carries system sleep. Its <c>suspend</c> flag
+	/// alone stops idle suspend, and <c>idle</c> keeps the screen lit, so a system-only request must not ask for
+	/// <c>idle</c>: it did, and the screen never blanked or locked whatever the display toggle said
+	/// (ktsu-dev/NoSleep#49).
+	/// </summary>
+	/// <param name="keepDisplayAwake">Whether the request asks for the display too.</param>
+	/// <param name="expectedInhibit">The <c>--inhibit</c> value the helper should be started with.</param>
+	[TestMethod]
+	[DataRow(false, "suspend")]
+	[DataRow(true, "suspend:idle")]
+	[SupportedOSPlatform("linux")]
+	public void Acquire_WithoutSystemd_AsksGnomeSessionForIdleOnlyWhenTheDisplayIsRequested(bool keepDisplayAwake, string expectedInhibit)
+	{
+		if (!OperatingSystem.IsLinux())
+		{
+			Assert.Inconclusive("LinuxSleepBlocker only runs on Linux.");
+			return;
+		}
+
+		string root = Directory.CreateTempSubdirectory("nosleep-linux-").FullName;
+
+		try
+		{
+			string argsFile = Path.Join(root, "args");
+			string helper = Path.Join(root, "gnome-session-inhibit");
+			File.WriteAllText(helper, $"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{argsFile}'\nexec cat\n");
+			File.SetUnixFileMode(helper, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+			string[] arguments;
+			using (LinuxSleepBlocker blocker = new(null, helper))
+			{
+				blocker.Acquire(new SleepBlockRequest(keepDisplayAwake, "test"));
+				Assert.IsTrue(blocker.IsBlocking, "The gnome-session hold should be running");
+				arguments = WaitForArguments(argsFile);
+			}
+
+			int inhibit = Array.IndexOf(arguments, "--inhibit");
+			Assert.IsGreaterThanOrEqualTo(0, inhibit, "gnome-session-inhibit should be given --inhibit");
+			Assert.AreEqual(expectedInhibit, arguments[inhibit + 1]);
+		}
+		finally
+		{
+			Directory.Delete(root, recursive: true);
+		}
+	}
+
+	private static string[] WaitForArguments(string argsFile)
+	{
+		Stopwatch elapsed = Stopwatch.StartNew();
+
+		while (!File.Exists(argsFile) || File.ReadAllText(argsFile).Length == 0)
+		{
+			if (elapsed.Elapsed > TimeSpan.FromSeconds(10))
+			{
+				Assert.Fail("The helper never recorded its arguments");
+			}
+
+			Thread.Sleep(10);
+		}
+
+		return File.ReadAllLines(argsFile);
+	}
+
 	[SupportedOSPlatform("linux")]
 	private static ObjectDisposedException? TryAcquire(LinuxSleepBlocker blocker)
 	{

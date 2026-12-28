@@ -112,7 +112,9 @@ public class LinuxSleepBlockerLogindTests
 			string[] arguments = File.ReadAllLines(argsFile);
 			int inhibit = Array.IndexOf(arguments, "--inhibit");
 			Assert.IsGreaterThanOrEqualTo(0, inhibit, "gnome-session-inhibit should be given --inhibit");
-			Assert.AreEqual("suspend:idle", arguments[inhibit + 1], "Without a logind lock the session inhibitor has to cover suspend as well");
+			// Without a logind lock the session inhibitor has to cover suspend as well, and the display only when
+			// it was asked for: "idle" keeps the screen lit (ktsu-dev/NoSleep#49).
+			Assert.AreEqual(keepDisplayAwake ? "suspend:idle" : "suspend", arguments[inhibit + 1]);
 		}
 		finally
 		{
