@@ -29,6 +29,17 @@ public interface ISleepBlocker : IDisposable
 	public bool IsSupported { get; }
 
 	/// <summary>
+	/// Gets a value indicating whether this blocker can keep the display lit, not just the system awake.
+	/// </summary>
+	/// <remarks>
+	/// Defaults to <see cref="IsSupported"/>, because Windows and macOS keep the screen lit through the same
+	/// call that keeps the system awake. Linux splits the two: a box with only a logind lock can stop the system
+	/// sleeping and still let the screen blank, so a request with
+	/// <see cref="SleepBlockRequest.KeepDisplayAwake"/> set is then held for the system alone.
+	/// </remarks>
+	public bool SupportsDisplay => IsSupported;
+
+	/// <summary>
 	/// Gets a value indicating whether an inhibitor is currently held.
 	/// </summary>
 	public bool IsBlocking { get; }

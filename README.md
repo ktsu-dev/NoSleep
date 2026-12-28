@@ -228,9 +228,10 @@ The on/off switch behind both the tray icon and the console mode. Every mutation
 |------|------|-------------|
 | `IsActive` | `bool` | Whether an inhibitor is currently held. |
 | `IsSupported` | `bool` | Whether the platform can inhibit sleep at all. |
+| `SupportsDisplay` | `bool` | Whether the platform can keep the display lit as well. When it cannot, a display request is held for the system alone. |
 | `Mechanism` | `string` | Short description of the mechanism in use. |
 | `Request` | `SleepBlockRequest` | The request currently in force. |
-| `KeepDisplayAwake` | `bool` | Whether the display is being kept awake as well as the system. |
+| `KeepDisplayAwake` | `bool` | Whether the request in force asks for the display to be kept awake as well as the system. |
 
 #### Methods
 
@@ -280,6 +281,7 @@ The platform layer. Implemented by `WindowsSleepBlocker`, `MacOsSleepBlocker`, `
 |------|------|-------------|
 | `Mechanism` | `string` | Short description of the mechanism behind this blocker. |
 | `IsSupported` | `bool` | Whether this blocker can inhibit sleep on the current machine. |
+| `SupportsDisplay` | `bool` | Whether this blocker can keep the display lit. Defaults to `IsSupported`; `LinuxSleepBlocker` reports `false` without a usable `gnome-session-inhibit`. |
 | `IsBlocking` | `bool` | Whether an inhibitor is currently held. |
 
 #### Methods
@@ -311,6 +313,9 @@ desktop session rather than to logind. `nosleep --status` says whether this mach
 On a desktop that is not GNOME (KDE, XFCE) or a headless box, `gnome-session-inhibit` may be installed
 with no GNOME session to serve it. A display request there keeps the `systemd-inhibit` lock, so the
 machine still stays awake, and NoSleep stops claiming display support for the rest of that run.
+
+Where the display cannot be kept lit, the **Keep display awake too** toggle is disabled, `-d` prints a
+warning, and the status line says `Keeping system awake (display not supported)`.
 
 ## Contributing
 

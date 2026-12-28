@@ -49,6 +49,10 @@ internal sealed class FakeSleepBlocker : ISleepBlocker
 	public bool IsSupported { get; set; } = true;
 
 	/// <inheritdoc/>
+	/// <remarks>Settable, so a test can stand in for a Linux box with only a logind lock.</remarks>
+	public bool SupportsDisplay { get; set; } = true;
+
+	/// <inheritdoc/>
 	public bool IsBlocking { get; private set; }
 
 	/// <inheritdoc/>
